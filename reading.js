@@ -5,6 +5,10 @@ const $$ = s => [...document.querySelectorAll(s)];
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const state = { db:null, session:null, profile:null, books:new Map(), rows:[], grade:'6', query:'' };
 let toastTimer;
+let favoritesOnly=false;
+function favorites(){try{return new Set(JSON.parse(localStorage.getItem('oqysay_favorites_'+(state.session?.user?.id||'guest'))||'[]').map(Number))}catch{return new Set()}}
+function toggleFavorite(id){const f=favorites();if(f.has(id))f.delete(id);else f.add(id);try{localStorage.setItem('oqysay_favorites_'+(state.session?.user?.id||'guest'),JSON.stringify([...f]));render();}catch{toast('Таңдаулы кітап сақталмады');}}
+
 function toast(message){const el=$('#toast'); el.textContent=String(message);el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible'),4000);}
 function modal(content){$('#modalBody').innerHTML=content;$('#modal').hidden=false;document.body.style.overflow='hidden';}
 function closeModal(){$('#modal').hidden=true;$('#modalBody').replaceChildren();document.body.style.overflow='';}
@@ -14,9 +18,10 @@ function safeHref(url){try{const parsed=new URL(url);return parsed.protocol==='h
 function render(){
  $$('#gradebar button').forEach(b=>b.classList.toggle('active',b.dataset.grade===state.grade));
  const q=state.query.toLocaleLowerCase('kk-KZ').trim();
- const rows=state.rows.filter(r=>(state.grade==='all'||String(r.grade)===state.grade)&&(!q||(r.title_display+' '+(bookById(r.book_id)?.author||'')).toLocaleLowerCase('kk-KZ').includes(q)));
+ const fav=favorites();
+ const rows=state.rows.filter(r=>(!favoritesOnly||fav.has(r.book_id))&&(state.grade==='all'||String(r.grade)===state.grade)&&(!q||(r.title_display+' '+(bookById(r.book_id)?.author||'')).toLocaleLowerCase('kk-KZ').includes(q)));
  $('#counter').textContent=`${rows.length} кітап · ${rows.filter(r=>!!bookById(r.book_id)?.pdf_path).length} PDF`;
- $('#bookgrid').innerHTML=rows.length?rows.map(r=>{const b=bookById(r.book_id),ready=!!b?.pdf_path,author=b?.author&&b.author!=='—'?b.author:'Автор көрсетілмеген';return `<article class="bookcard"><div class="cover"><small>📖 ${r.grade}-СЫНЫП · №${r.position}</small><span>${esc(r.title_display)}</span></div><h3>${esc(r.title_display)}</h3><p>${esc(author)}</p><div class="bottom"><span class="status ${ready?'ok':''}">● ${ready?'PDF дайын':'PDF күтілуде'}</span><button class="button ${ready?'':'outline'}" data-open="${r.book_id}">${ready?'📖 Кітапты оқу':'Толығырақ ↗'}</button></div></article>`}).join(''):'<div class="loader">Бұл санат бойынша кітап табылмады.</div>';
+ $('#bookgrid').innerHTML=rows.length?rows.map(r=>{const b=bookById(r.book_id),ready=!!b?.pdf_path,author=b?.author&&b.author!=='—'?b.author:'Автор көрсетілмеген';return `<article class="bookcard"><div class="cover"><small>📖 ${r.grade}-СЫНЫП · №${r.position}</small><span>${esc(r.title_display)}</span></div><h3>${esc(r.title_display)}</h3><button type="button" class="button outline" data-favorite="${r.book_id}" aria-pressed="${fav.has(r.book_id)}">${fav.has(r.book_id)?'★ Таңдаулы':'☆ Сөреге қосу'}</button><p>${esc(author)}</p><div class="bottom"><span class="status ${ready?'ok':''}">● ${ready?'PDF дайын':'PDF күтілуде'}</span><button class="button ${ready?'':'outline'}" data-open="${r.book_id}">${ready?'📖 Кітапты оқу':'Толығырақ ↗'}</button></div></article>`}).join(''):'<div class="loader">Бұл санат бойынша кітап табылмады.</div>';
 }
 function header(b){return `<span class="eyebrow">«КІТАП ОҚИТЫН ҰЛТ»</span><h2 id="modalTitle">${esc(b.title)}</h2><p>${esc(b.author&&b.author!=='—'?b.author:'Автор көрсетілмеген')}</p>${b.description?`<p>${esc(b.description)}</p>`:''}<div class="modal-actions"><a class="button outline" href="cloud.html">📝 Тесттер және жеке кабинет</a></div>`}
 function teacherUploadForm(id){return `<form id="pdfUpload" data-book="${id}" class="formfile"><label>👩‍🏫 Мұғалімге: PDF енгізу/жаңарту</label><small>Тек жариялауға рұқсат етілген PDF. Көлемі 50 МБ-тан аспауы тиіс.</small><input type="file" name="pdf" accept="application/pdf,.pdf" required><button type="submit" class="button upload">☁️ PDF-ті жүктеу</button><small>Кітап тек жүйеге кірген қатысушыларға қолжетімді болады.</small></form>`}
@@ -57,6 +62,8 @@ async function uploadBook(form){
  }catch(e){toast('Жүктеу қатесі: '+e.message);button.disabled=false;button.textContent='☁️ PDF-ті жүктеу';}
 }
 document.addEventListener('click',e=>{
+ const f=e.target.closest('[data-favorite]');if(f){toggleFavorite(Number(f.dataset.favorite));return;}
+ const shelf=e.target.closest('#favoriteShelf');if(shelf){favoritesOnly=!favoritesOnly;shelf.setAttribute('aria-pressed',String(favoritesOnly));shelf.textContent=favoritesOnly?'📚 Барлық кітаптар':'★ Менің кітап сөрем';render();return;}
  const grade=e.target.closest('[data-grade]');if(grade){state.grade=grade.dataset.grade;const u=new URL(location.href);u.searchParams.set('grade',state.grade);u.searchParams.delete('book');history.replaceState({},'',u);render();}
  const b=e.target.closest('[data-open]');if(b)openBook(Number(b.dataset.open));
  const r=e.target.closest('[data-reload]');if(r)openBook(Number(r.dataset.reload));
@@ -65,6 +72,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('submit',e=>{if(e.target.id==='pdfUpload'){e.preventDefault();uploadBook(e.target)}if(e.target.id==='saveProgress'){e.preventDefault();saveProgress(e.target)}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
 $('#search').addEventListener('input',e=>{state.query=e.target.value;render()});
+const shelfButton=document.createElement('button');shelfButton.type='button';shelfButton.id='favoriteShelf';shelfButton.className='button outline';shelfButton.textContent='★ Менің кітап сөрем';shelfButton.setAttribute('aria-pressed','false');$('#gradebar').after(shelfButton);
 async function init(){
  try{
   const cfg=window.OQYSAY_SUPABASE;if(!cfg?.url||!cfg?.publishableKey||!window.supabase)throw new Error('Supabase баптауы табылмады');
