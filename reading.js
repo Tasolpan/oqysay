@@ -18,7 +18,7 @@ function render(){
  $('#counter').textContent=`${rows.length} кітап · ${rows.filter(r=>!!bookById(r.book_id)?.pdf_path).length} PDF`;
  $('#bookgrid').innerHTML=rows.length?rows.map(r=>{const b=bookById(r.book_id),ready=!!b?.pdf_path,author=b?.author&&b.author!=='—'?b.author:'Автор көрсетілмеген';return `<article class="bookcard"><div class="cover"><small>📖 ${r.grade}-СЫНЫП · №${r.position}</small><span>${esc(r.title_display)}</span></div><h3>${esc(r.title_display)}</h3><p>${esc(author)}</p><div class="bottom"><span class="status ${ready?'ok':''}">● ${ready?'PDF дайын':'PDF күтілуде'}</span><button class="button ${ready?'':'outline'}" data-open="${r.book_id}">${ready?'📖 Кітапты оқу':'Толығырақ ↗'}</button></div></article>`}).join(''):'<div class="loader">Бұл санат бойынша кітап табылмады.</div>';
 }
-function header(b){return `<span class="eyebrow">«КІТАП ОҚИТЫН ҰЛТ»</span><h2 id="modalTitle">${esc(b.title)}</h2><p>${esc(b.author&&b.author!=='—'?b.author:'Автор көрсетілмеген')}</p>`}
+function header(b){return `<span class="eyebrow">«КІТАП ОҚИТЫН ҰЛТ»</span><h2 id="modalTitle">${esc(b.title)}</h2><p>${esc(b.author&&b.author!=='—'?b.author:'Автор көрсетілмеген')}</p>${b.description?`<p>${esc(b.description)}</p>`:''}<div class="modal-actions"><a class="button outline" href="cloud.html">📝 Тесттер және жеке кабинет</a></div>`}
 function teacherUploadForm(id){return `<form id="pdfUpload" data-book="${id}" class="formfile"><label>👩‍🏫 Мұғалімге: PDF енгізу/жаңарту</label><small>Тек жариялауға рұқсат етілген PDF. Көлемі 50 МБ-тан аспауы тиіс.</small><input type="file" name="pdf" accept="application/pdf,.pdf" required><button type="submit" class="button upload">☁️ PDF-ті жүктеу</button><small>Кітап тек жүйеге кірген қатысушыларға қолжетімді болады.</small></form>`}
 async function openBook(id){
  const b=bookById(id);if(!b){toast('Кітап табылмады');return;}
@@ -57,7 +57,7 @@ async function uploadBook(form){
  }catch(e){toast('Жүктеу қатесі: '+e.message);button.disabled=false;button.textContent='☁️ PDF-ті жүктеу';}
 }
 document.addEventListener('click',e=>{
- const grade=e.target.closest('[data-grade]');if(grade){state.grade=grade.dataset.grade;history.replaceState({},'',`?grade=${encodeURIComponent(state.grade)}`);render();}
+ const grade=e.target.closest('[data-grade]');if(grade){state.grade=grade.dataset.grade;const u=new URL(location.href);u.searchParams.set('grade',state.grade);u.searchParams.delete('book');history.replaceState({},'',u);render();}
  const b=e.target.closest('[data-open]');if(b)openBook(Number(b.dataset.open));
  const r=e.target.closest('[data-reload]');if(r)openBook(Number(r.dataset.reload));
  if(e.target.id==='close'||e.target.id==='modal')closeModal();
@@ -73,11 +73,11 @@ async function init(){
   if(state.session){const profile=await state.db.from('profiles').select('id,role,full_name').eq('id',state.session.user.id).maybeSingle();if(!profile.error)state.profile=profile.data;}
   $('#loginStatus').textContent=state.session?`${teacher()?'👩‍🏫':state.profile?.role==='parent'?'👪':'🎒'} ${state.profile?.full_name||'Кіру орындалды'}`:'🔓 Каталог ашық';
   const params=new URLSearchParams(location.search),g=params.get('grade');if(['6','7','8','9','10','all'].includes(g))state.grade=g;
-  const [r,b]=await Promise.all([state.db.from('reading_list').select('grade,position,title_display,book_id').order('grade').order('position'),state.db.from('books').select('id,title,author,pdf_path,external_url')]);
+  const [r,b]=await Promise.all([state.db.from('reading_list').select('grade,position,title_display,book_id').order('grade').order('position'),state.db.from('books').select('id,title,author,description,pdf_path,external_url')]);
   if(r.error)throw r.error;if(b.error)throw b.error;
   state.rows=r.data||[];state.books=new Map((b.data||[]).map(x=>[x.id,x]));render();
   const book=params.get('book');if(book&&bookById(book))openBook(Number(book));
-  state.db.auth.onAuthStateChange((_,s)=>{state.session=s;});
+  state.db.auth.onAuthStateChange((event,s)=>{const changed=state.session?.user?.id!==s?.user?.id;state.session=s;if(changed){state.profile=null;setTimeout(()=>location.reload(),0);}});
  }catch(e){const n=$('#notice');n.textContent='Кітапхана жүктелмеді: '+e.message;n.hidden=false;$('#bookgrid').innerHTML='<div class="loader">Қосылымды тексеріп, бетті жаңартып көріңіз.</div>';$('#loginStatus').textContent='Қосылым қатесі';}
 }
 init();
