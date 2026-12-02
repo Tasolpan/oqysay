@@ -6,9 +6,11 @@ const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const state = { db:null, session:null, profile:null, books:new Map(), rows:[], grade:'6', query:'' };
 let toastTimer;
 let favoritesOnly=false;
-function favorites(){try{return new Set(JSON.parse(localStorage.getItem('oqysay_favorites_'+(state.session?.user?.id||'guest'))||'[]').map(Number))}catch{return new Set()}}
-function toggleFavorite(id){const f=favorites();if(f.has(id))f.delete(id);else f.add(id);try{localStorage.setItem('oqysay_favorites_'+(state.session?.user?.id||'guest'),JSON.stringify([...f]));render();}catch{toast('Таңдаулы кітап сақталмады');}}
-
+let cloudFavorites=new Set(), shelfReady=false, shelfBusy=false;
+function localFavorites(){try{return new Set(JSON.parse(localStorage.getItem('oqysay_favorites_'+(state.session?.user?.id||'guest'))||'[]').map(Number))}catch{return new Set()}}
+function favorites(){return state.session?cloudFavorites:localFavorites()}
+async function loadFavorites(){if(!state.session)return;const uid=state.session.user.id;const key='oqysay_favorites_'+uid;const old=[...localFavorites()].filter(id=>state.books.has(id));if(old.length){const m=await state.db.from('reading_favorites').upsert(old.map(book_id=>({user_id:uid,book_id})),{onConflict:'user_id,book_id',ignoreDuplicates:true});if(m.error)throw m.error;try{localStorage.removeItem(key)}catch{}}const r=await state.db.from('reading_favorites').select('book_id').eq('user_id',uid);if(r.error)throw r.error;cloudFavorites=new Set(r.data.map(x=>x.book_id));shelfReady=true;}
+async function toggleFavorite(id){if(shelfBusy)return;const f=favorites();if(!state.session){if(f.has(id))f.delete(id);else f.add(id);try{localStorage.setItem('oqysay_favorites_guest',JSON.stringify([...f]));render()}catch{toast('Таңдаулы кітап сақталмады')}return;}shelfBusy=true;try{if(!shelfReady)await loadFavorites();const uid=state.session.user.id;const exists=cloudFavorites.has(id);const result=exists?await state.db.from('reading_favorites').delete().eq('user_id',uid).eq('book_id',id):await state.db.from('reading_favorites').insert({user_id:uid,book_id:id});if(result.error)throw result.error;if(exists)cloudFavorites.delete(id);else cloudFavorites.add(id);render();toast('Кітап сөресі сақталды ✓')}catch(e){toast('Синхрондау қатесі: '+e.message)}finally{shelfBusy=false;}}
 function toast(message){const el=$('#toast'); el.textContent=String(message);el.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('visible'),4000);}
 function modal(content){$('#modalBody').innerHTML=content;$('#modal').hidden=false;document.body.style.overflow='hidden';}
 function closeModal(){$('#modal').hidden=true;$('#modalBody').replaceChildren();document.body.style.overflow='';}
@@ -83,7 +85,7 @@ async function init(){
   const params=new URLSearchParams(location.search),g=params.get('grade');if(['6','7','8','9','10','all'].includes(g))state.grade=g;
   const [r,b]=await Promise.all([state.db.from('reading_list').select('grade,position,title_display,book_id').order('grade').order('position'),state.db.from('books').select('id,title,author,description,pdf_path,external_url')]);
   if(r.error)throw r.error;if(b.error)throw b.error;
-  state.rows=r.data||[];state.books=new Map((b.data||[]).map(x=>[x.id,x]));render();
+  state.rows=r.data||[];state.books=new Map((b.data||[]).map(x=>[x.id,x]));try{await loadFavorites()}catch(e){toast('Кітап сөресін жүктеу қатесі: '+e.message)}render();
   const book=params.get('book');if(book&&bookById(book))openBook(Number(book));
   state.db.auth.onAuthStateChange((event,s)=>{const changed=state.session?.user?.id!==s?.user?.id;state.session=s;if(changed){state.profile=null;setTimeout(()=>location.reload(),0);}});
  }catch(e){const n=$('#notice');n.textContent='Кітапхана жүктелмеді: '+e.message;n.hidden=false;$('#bookgrid').innerHTML='<div class="loader">Қосылымды тексеріп, бетті жаңартып көріңіз.</div>';$('#loginStatus').textContent='Қосылым қатесі';}
