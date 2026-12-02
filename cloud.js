@@ -78,6 +78,22 @@ async function pageClasses(){const p=state.profile;let html=pageHeading('ОҚЫ�
  html+=box(`<h2>+ Сынып ашу</h2><form class="form" id="class-form"><label>Сынып атауы<input name="title" placeholder="Мысалы: 7 «А»" minlength="2" maxlength="50" required></label><button class="btn">Сынып ашу</button></form>`);
  const ids=(cls||[]).map(c=>c.id);let kids=[];if(ids.length){const {data,error}=await state.client.from('profiles').select('id,full_name,class_id,nickname').in('class_id',ids);if(error)throw error;kids=data||[]}
  html+=box(`<h2>Менің сыныптарым</h2>${cls?.length?cls.map(c=>`<div class="item"><span class="avatar">🎓</span><div class="item-body"><b>${esc(c.title)} · ${(kids||[]).filter(s=>s.class_id===c.id).length} оқушы</b><span class="code-tag">${esc(c.join_code)}</span><div>${kids.filter(s=>s.class_id===c.id).map(s=>`<small style="display:block">• ${esc(s.full_name)} (${esc(s.nickname)})</small>`).join('')}</div></div><button class="btn ghost btn-small" data-copy="${esc(c.join_code)}">Кодты көшіру</button></div>`).join(''):empty('Әлі сынып ашылмаған')}`);
+ if(kids.length){
+ const studentIds=kids.map(k=>k.id);
+ const totals=new Map(studentIds.map(id=>[id,{points:0,books:0}]));
+ for(let i=0;i<studentIds.length;i+=50){
+ const batch=studentIds.slice(i,i+50);
+ for(const [table,columns] of [['points_ledger','student_id,points'],['quiz_completions','student_id,book_id']]){
+ for(let offset=0;;offset+=500){
+ const {data,error}=await state.client.from(table).select(columns).in('student_id',batch).order('student_id').range(offset,offset+499);
+ if(error)throw error;
+ for(const row of data||[]){const t=totals.get(row.student_id);if(t){if(table==='points_ledger')t.points+=Number(row.points)||0;else t.books++}}
+ if(!data||data.length<500)break;
+ }
+ }
+ }
+ html+=box('<h2>📊 Оқу нәтижелері</h2><p>Өз сыныптарыңыздың нақты тіркелген оқушылары.</p>'+cls.map(c=>'<h3>'+esc(c.title)+'</h3>'+kids.filter(k=>k.class_id===c.id).sort((a,b)=>totals.get(b.id).points-totals.get(a.id).points).map(k=>'<div class="item"><div class="item-body"><b>'+esc(k.full_name)+'</b><small>Аяқталған кітап: '+totals.get(k.id).books+'</small></div><span class="tag">'+totals.get(k.id).points+' ұпай</span></div>').join('')).join(''));
+ }
  html+=box(`<h2>👪 Ата-ана сұраныстары</h2><p class="tiny-note">Рұқсат бермес бұрын ата-ананың жеке басын мектеп тәртібі бойынша міндетті түрде тексеріңіз.</p>${req?.length?req.map(r=>{const ch=kids.find(k=>k.id===r.student_id);return `<div class="item"><span class="avatar">👪</span><div class="item-body"><b>${esc(r.parent_name)}</b><small>Оқушы: ${esc(ch?.full_name||'Тіркелген оқушы')} • ${fmtDate(r.created_at)}</small></div><div class="row-actions"><button class="btn btn-small" data-review-family="${esc(r.id)}" data-ok="yes">Растау</button><button class="btn ghost btn-small" data-review-family="${esc(r.id)}" data-ok="no">Қабылдамау</button></div></div>`}).join(''):empty('Жаңа сұраныс жоқ')}`);
  return html;
 }
